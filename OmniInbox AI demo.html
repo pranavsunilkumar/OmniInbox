@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>OmniInbox AI demo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#fff;--p:#fff3e8;--o:#ff6a13;--o2:#ffc38f;--d:#2b1b12;--m:#9a5b3a;--line:#ffe2cc;--r:#e4520a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#1d130d;--p:#2a1b12;--d:#fff3e8;--m:#e0b394;--line:#4a2f1f}}
+:root[data-theme=dark]{--bg:#1d130d;--p:#2a1b12;--d:#fff3e8;--m:#e0b394;--line:#4a2f1f}
+*{box-sizing:border-box}html,body{height:100%;margin:0}body{background:var(--bg);color:var(--d);font:15px/1.4 "Trebuchet MS",Calibri,Arial,sans-serif}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+.app{display:grid;grid-template-columns:240px minmax(0,1fr) 380px;height:100%}
+aside,.insp{background:var(--p);padding:16px;overflow:auto}.insp{background:var(--bg);border-left:1px solid var(--line)}
+main{overflow:auto;padding:14px;display:flex;flex-direction:column;gap:8px}
+h1{font-size:20px;margin:0 0 14px;display:flex;align-items:center;gap:8px}h1 i{width:22px;height:22px;border-radius:50%;background:var(--o);display:inline-block}
+.lbl{font-size:12px;color:var(--m);margin:16px 8px 4px}
+.nav{display:flex;justify-content:space-between;width:100%;text-align:left;border:0;background:none;color:var(--d);font:inherit;padding:7px 10px;border-radius:10px;cursor:pointer}
+.nav:hover{background:var(--line)}.nav.on{background:var(--o);color:#fff;font-weight:700}.nav span{opacity:.7}
+.btn{border:0;border-radius:999px;background:var(--o);color:#fff;font:inherit;font-weight:700;padding:8px 16px;cursor:pointer}
+.btn.ghost{background:none;border:2px solid var(--o);color:var(--o)}.btn:active{transform:scale(.97)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+.card{width:100%;text-align:left;font:inherit;color:var(--d);background:var(--bg);border:2px solid var(--line);border-radius:16px;padding:12px 14px;cursor:pointer}
+.card:hover{border-color:var(--o2)}.card.on{border-color:var(--o);background:var(--p)}.card.new{animation:pop .5s}
+@keyframes pop{from{transform:translateY(-10px);opacity:0}}@media(prefers-reduced-motion:reduce){.card.new{animation:none}}
+.row{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--m)}.row .t{margin-left:auto}
+.badge{border-radius:999px;padding:2px 10px;font-weight:700;font-size:12px;color:#fff}
+.opportunity{background:var(--o)}.urgent{background:var(--r)}.person{background:#ff9a4d}.junk{background:#b8a79b}.general{background:#c98b62}
+.who{font-weight:700;margin-top:4px}.sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sum{font-size:13px;color:var(--m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.insp h2{font-size:18px;margin:0 0 2px}.insp h3{font-size:12px;color:var(--m);margin:16px 0 4px;font-weight:400}
+.reply{background:var(--p);border-radius:14px;padding:12px;margin-bottom:8px}.empty{color:var(--m);padding:20px 6px}
+.ai{display:inline-block;font-size:12px;color:var(--o);font-weight:700}
+.modal{position:fixed;inset:0;background:#0007;display:none;align-items:center;justify-content:center;padding:16px}.modal.show{display:flex}
+.mail{background:#fff;color:#2b1b12;border-radius:22px;width:min(480px,100%);max-height:90%;overflow:auto}
+.mail .hd{background:var(--o);color:#fff;padding:22px 24px;border-radius:22px 22px 0 0}.mail .hd b{font-size:26px;display:block}.mail .bd{padding:18px 24px}
+.mail h4{margin:14px 0 6px}.act{background:#fff3e8;border-radius:12px;padding:8px 12px;margin:6px 0}.chip{display:inline-block;border:2px solid var(--o);border-radius:999px;padding:2px 12px;margin:2px 4px 2px 0;font-weight:700;font-size:13px}
+@media(max-width:900px){.app{grid-template-columns:1fr;height:auto}aside{display:flex;flex-wrap:wrap;gap:6px}aside .nav{width:auto}.insp{border:0}main{overflow:visible}body{height:auto}html{height:auto}}
+</style></head><body>
+<div class="app">
+<aside>
+ <h1><i></i>OmniInbox</h1>
+ <div id="cats"></div><div class="lbl">Accounts</div><div id="accts"></div>
+ <button class="nav" id="conn" style="color:var(--o);font-weight:700">+ Connect account</button>
+ <div class="lbl">Organizations</div><div id="orgs"></div>
+</aside>
+<main>
+ <div class="bar"><button class="btn" id="sim">Simulate new email</button><button class="btn ghost" id="dig">Send 8:00 briefing</button></div>
+ <div id="list"></div>
+</main>
+<section class="insp" id="insp"></section>
+</div>
+<div class="modal" id="modal"><div class="mail" id="mail"></div></div>
+<script>
+const A=["work@acme.com","me@gmail.com","hello@startup.io"];
+let id=0,E=[
+["opportunity",0,"Sequoia Capital","sequoiacap.com","Term sheet for your seed round","Sequoia sent a term sheet and wants a reply by Friday.",["Send cap table","Loop in counsel"],"Thanks, excited to move forward. I will send the cap table today. Can we talk Thursday?","8:12"],
+["urgent",1,"Stripe","stripe.com","Payment failed: action needed","Your card was declined and payouts pause in 24 hours.",["Update card today"],"Thanks for the heads-up, I am updating the payment method now.","7:40"],
+["person",2,"Maya Chen","","Coffee on Thursday?","Maya wants coffee on Thursday to catch up.",["Pick a time"],"Thursday works. 10am at the usual place?","7:05"],
+["opportunity",0,"Y Combinator","ycombinator.com","Office hours invite","YC invites you to office hours next week.",["Pick a slot"],"Thank you, I will take the Tuesday slot.","6:50"],
+["junk",1,"GrowthHack Weekly","growthhack.io","10 tips to 10x your pipeline","Marketing newsletter with generic growth tips.",[],"","6:30"],
+["urgent",0,"AWS","aws.amazon.com","Billing alert: spend above budget","Monthly spend crossed 120% of your budget.",["Review cost explorer","Stop idle instances"],"Looking into this now and will cut unused resources today.","5:55"],
+["general",2,"Notion","notion.so","Your workspace summary","Weekly workspace activity recap.",[],"","5:20"],
+["junk",1,"SaaSDeals","saasdeals.co","Lifetime deal ends tonight!","Promotional sales pitch.",[],"","4:45"]
+].map(r=>({id:id++,cat:r[0],acct:r[1],name:r[2],dom:r[3]||r[2].toLowerCase().replace(" ","")+".me",subj:r[4],sum:r[5],act:r[6],reply:r[7],t:r[8]}));
+const CATS=[["all","All"],["opportunity","Opportunities"],["urgent","Urgent"],["person","VIP"],["junk","Junk"]];
+let f={cat:"all",acct:null,org:null},sel=null,fresh=null;
+const $=s=>document.querySelector(s),esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const vis=()=>E.filter(e=>(f.cat=="all"||e.cat==f.cat)&&(f.acct===null||e.acct==f.acct)&&(!f.org||e.dom==f.org));
+function render(){
+ $("#cats").innerHTML=CATS.map(([k,l])=>`<button class="nav ${f.cat==k?"on":""}" data-c="${k}">${l}<span>${k=="all"?E.length:E.filter(e=>e.cat==k).length}</span></button>`).join("");
+ $("#accts").innerHTML=`<button class="nav ${f.acct===null?"on":""}" data-a="">All accounts</button>`+A.map((a,i)=>`<button class="nav ${f.acct===i?"on":""}" data-a="${i}">${a}</button>`).join("");
+ const o={};E.forEach(e=>{if(e.cat!="junk")o[e.dom]=(o[e.dom]||[e.name,0]),o[e.dom][1]++});
+ $("#orgs").innerHTML=Object.entries(o).map(([d,[n,c]])=>`<button class="nav ${f.org==d?"on":""}" data-o="${d}">${esc(n)}<span>${c}</span></button>`).join("");
+ const v=vis();
+ $("#list").innerHTML=v.length?v.map(e=>`<button class="card ${sel==e.id?"on":""} ${fresh==e.id?"new":""}" data-e="${e.id}"><div class="row"><span class="badge ${e.cat}">${e.cat=="person"?"vip":e.cat}</span><span>${A[e.acct]}</span><span class="t">${e.t}</span></div><div class="who">${esc(e.name)}</div><div class="sub">${esc(e.subj)}</div><div class="sum">${esc(e.sum)}</div></button>`).join(""):`<div class="empty">Nothing here. Try another filter.</div>`;
+ const e=E.find(x=>x.id==sel);
+ $("#insp").innerHTML=!e?`<div class="empty">Select an email to see Omi's summary, action items and reply draft.</div>`:`<h2>${esc(e.subj)}</h2><div class="row">${esc(e.name)} · ${A[e.acct]}</div>
+ <h3>Summary <span class="ai">by AI</span></h3><div>${esc(e.sum)}</div>
+ ${e.act.length?`<h3>Action items</h3><ul style="margin:0;padding-left:20px">${e.act.map(a=>`<li>${esc(a)}</li>`).join("")}</ul>`:""}
+ ${e.reply?`<h3>Suggested reply</h3><div class="reply">${esc(e.reply)}</div><button class="btn" id="cp">Copy reply</button>`:`<h3>Suggested reply</h3><div>No reply needed. Auto-triaged.</div>`}`;
+ const cp=$("#cp");if(cp)cp.onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(e.reply).catch(()=>{});cp.textContent="Copied";setTimeout(()=>cp.textContent="Copy reply",1500)};
+}
+document.addEventListener("click",ev=>{const b=ev.target.closest("[data-c],[data-a],[data-o],[data-e]");if(!b)return;
+ if(b.dataset.c)f.cat=b.dataset.c;if(b.dataset.a!==undefined)f.acct=b.dataset.a===""?null:+b.dataset.a;
+ if(b.dataset.o)f.org=f.org==b.dataset.o?null:b.dataset.o;if(b.dataset.e)sel=+b.dataset.e;fresh=null;render()});
+const NEW=[
+["Lemon Squeezy","lemonsqueezy.com","Inbound: can we partner on a launch?","opportunity","A partner wants a joint launch and proposes a call next week.",["Reply with availability"],"Great idea, I am free Tuesday or Wednesday afternoon."],
+["Vercel","vercel.com","Production deploy failed","urgent","Your latest production deploy failed and the site is on the previous build.",["Check build logs"],"Thanks, investigating the failed build now."],
+["Priya","priya.me","Dinner Friday?","person","Priya is asking about dinner on Friday.",["Confirm time"],"Friday works, 7pm?"],
+["MegaMarketing","megamk.com","Boost your followers 500%","junk","Promotional pitch for follower growth.",[],""]];
+let n=0;
+$("#sim").onclick=()=>{const x=NEW[n++%NEW.length];
+ const e={id:id++,cat:"general",acct:Math.floor(Math.random()*3),name:x[0],dom:x[1],subj:x[2],sum:"Omi is reading this email…",act:[],reply:"",t:"now"};
+ E.unshift(e);sel=e.id;fresh=e.id;f={cat:"all",acct:null,org:null};render();
+ setTimeout(()=>{Object.assign(e,{cat:x[3],sum:x[4],act:x[5],reply:x[6]});render()},1100)};
+let c=0;$("#conn").onclick=()=>{c++;const a=`new${c}@example.com`;A.push(a);
+ E.unshift({id:id++,cat:"general",acct:A.length-1,name:"Welcome",dom:"omniinbox.ai",subj:"Account connected: "+a,sum:"Backfill complete. 25 recent messages enriched.",act:[],reply:"",t:"now"});render()};
+$("#dig").onclick=()=>{const hp=E.filter(e=>e.cat=="urgent"||e.cat=="opportunity"),j=E.filter(e=>e.cat=="junk").length,o={};
+ E.filter(e=>e.cat!="junk").forEach(e=>o[e.name]=(o[e.name]||0)+1);
+ $("#mail").innerHTML=`<div class="hd"><b>Good morning</b>Your 8:00 briefing is ready</div><div class="bd"><h4>Executive summary</h4>${E.length} emails came in overnight across ${A.length} accounts. ${hp.length} need you today.
+ <h4>Priority actions</h4>${hp.map(e=>`<div class="act"><b>${esc(e.subj)}</b><br>${esc(e.name)}: ${esc(e.act[0]||"Review")}</div>`).join("")}
+ <h4>By organization</h4>${Object.entries(o).slice(0,6).map(([k,v])=>`<span class="chip">${esc(k)} ${v}</span>`).join("")}
+ <h4>Filtered</h4>${j} newsletters and pitches triaged for you.<br><br><button class="btn" id="x">Close</button></div></div>`;
+ $("#modal").classList.add("show");$("#x").onclick=()=>$("#modal").classList.remove("show")};
+$("#modal").onclick=e=>{if(e.target.id=="modal")e.target.classList.remove("show")};
+sel=0;render();
+</script></body></html>

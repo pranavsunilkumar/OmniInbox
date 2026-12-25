@@ -1,0 +1,5 @@
+adaption>=0.21.0
+fastapi
+uvicorn
+pydantic
+python-dotenv
