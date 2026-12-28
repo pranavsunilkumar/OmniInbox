@@ -1,10 +1,10 @@
-# SpamShield Mail: Project Context for the Report
+# OmniInbox: Project Context for the Report
 
 AIML mini project (5th semester). This document describes what was built, how it works, what was tested, and its limits. It contains no API keys or secrets.
 
 ## 1. Project summary
 
-SpamShield Mail is a Gmail-style web inbox that uses a large language model (LLM) to:
+OmniInbox is a Gmail-style web inbox that uses a large language model (LLM) to:
 
 1. Classify each email as **spam** or **ham** (legitimate) and sort spam into a Spam folder.
 2. Summarize an email and list action items.

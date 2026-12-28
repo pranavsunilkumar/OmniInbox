@@ -1,4 +1,4 @@
-"""FastAPI backend for the email spam classifier.
+"""FastAPI backend for OmniInbox.
 
 The Adaption API key lives only here (loaded from the environment).
 Run with: uvicorn app:app --reload --port 8000
@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 load_dotenv()
-log = logging.getLogger("spam-classifier")
+log = logging.getLogger("omniinbox")
 
 # Must match the training prompt in train_model.py exactly.
 PROMPT_TEMPLATE = (
@@ -25,7 +25,7 @@ PROMPT_TEMPLATE = (
 )
 LABELS = {"spam", "ham"}
 
-app = FastAPI(title="Email Spam Classifier")
+app = FastAPI(title="OmniInbox")
 
 # Wide open so a local file:// page or any hosted frontend can call the API.
 # No cookies or credentials are used. Restrict allow_origins when you deploy.

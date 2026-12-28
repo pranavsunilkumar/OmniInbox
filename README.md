@@ -1,6 +1,6 @@
-# Email Spam Classifier
+# OmniInbox
 
-A small web app that labels an email as **spam** or **ham**. A model is trained on the Enron Spam dataset with [Adaption](https://adaptionlabs.ai), and a FastAPI backend serves it to a single-page frontend.
+OmniInbox is a small Gmail-style web app that labels an email as **spam** or **ham**. A model is trained on the Enron Spam dataset with [Adaption](https://adaptionlabs.ai), and a FastAPI backend serves it to a single-page frontend.
 
 ```
 index.html  --POST /classify-->  app.py (FastAPI)  --Responses API-->  your trained Adaption model
