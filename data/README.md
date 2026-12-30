@@ -1,50 +1,76 @@
-# Data and algorithm used in OmniInbox
+# Data and algorithms used in OmniInbox
 
-Everything the model was trained and tested on, in one place. Regenerate it any time with `python download_data.py`.
+OmniInbox uses two kinds of models. Everything is in this folder, and the scripts regenerate it.
 
-## Files
+| Part | Algorithm | Data | Script |
+|---|---|---|---|
+| **Spam detection (live app)** | Classic machine learning: TF-IDF + Naive Bayes | SpamAssassin corpus | `train_ml_model.py` |
+| Summary, reply, briefing | LLM (Gemma 4 31B on Adaption), prompt only | none | `app.py` |
+| Fine-tuning experiment | LoRA fine-tuning of Mixtral-8x7B | Enron spam data | `train_model.py` |
+
+---
+
+## 1. Spam detection: classic machine learning (used by the app)
+
+**Algorithm:** each email's subject and text is turned into numbers with **TF-IDF** (word and word-pair frequencies, English stop words removed, up to 100,000 features). A **Multinomial Naive Bayes** classifier then predicts spam or ham. It is supervised learning. The trained model is saved as `model/spam_model.joblib`.
+
+In a trial on the same split, a Linear SVM scored slightly higher (98.98% accuracy, 7 spam missed instead of 16), but Naive Bayes was chosen as the project algorithm.
+
+**Data:** SpamAssassin public corpus (https://spamassassin.apache.org/old/publiccorpus/), real emails with reliable labels. After removing duplicates: 5,907 emails (4,108 ham, 1,799 spam).
 
 | File | Rows | What it is |
 |---|---|---|
-| `enron_spam_data.csv` | 33,716 | The full original dataset from Kaggle (17,171 spam, 16,545 ham). Columns: Message ID, Subject, Message, Spam/Ham, Date |
-| `adapted_training_data.csv` | 1,942 | **The training data.** The rows Adaption actually trained on (see "Training data" below) |
-| `test_set.csv` | 200 | **The testing data.** 100 spam and 100 ham emails picked at random (seed 42) from the original data, none of which appear in the training data |
-| `training_run.json` | 1 run | **The algorithm and results.** Model, method, hyperparameters and scores from the training run |
+| `spamassassin_emails.csv` | 5,907 | The full dataset (Subject, Message, Spam/Ham, Source) |
+| `ml_train.csv` | 4,725 | **Training data** (80%) |
+| `ml_test.csv` | 1,182 | **Testing data** (20%), never used for training |
+| `ml_results.json` | | Scores and confusion matrix |
 
-The trained model itself (a LoRA adapter, about 49 MB) is the `adaption_mixtral_8x7b_..._522ba5c5.tar.zst` file in the project folder.
+The split is stratified (same spam share in both parts) with seed 42.
 
-## Source
+**Results on the 1,182 test emails:**
 
-Enron Spam Data on Kaggle: https://www.kaggle.com/datasets/marcelwiechmann/enron-spam-data
+| Accuracy | Precision | Recall | F1 |
+|---|---|---|---|
+| **0.9805** | 0.9801 | 0.9556 | 0.9677 |
 
-## Algorithm
+Precision, recall and F1 are for the spam class. Confusion matrix:
+
+| | Predicted spam | Predicted ham |
+|---|---|---|
+| Actual spam (360) | 344 | 16 |
+| Actual ham (822) | 7 | 815 |
+
+Run `python train_ml_model.py` to see this output again.
+
+**Caveat:** the SpamAssassin emails date from 2002 to 2005. Today's spam and phishing look different, so real-world accuracy is likely lower than these numbers.
+
+## 2. Why the Enron dataset was not used for the ML model
+
+The Kaggle Enron dataset (`enron_spam_data.csv`, 33,716 emails) looked ideal, and a first test gave 99.94% accuracy. That score was wrong:
+
+- The spam rows are 90% from 2004 and 2005, and the ham rows are from 1999 to 2002. A model can separate them by date alone.
+- Its top "ham" words were `ect`, `hou`, `vince`, `2000` and its top "spam" words were `2002`, `date 02`. It had learned dates and company names, not spam.
+- It labeled obvious spam such as "You WON a free prize!!!" as ham.
+- Half of the "spam" rows mention Enron business terms, and many look like ordinary business email.
+
+So the model was trained on SpamAssassin instead, where the same demo emails are classified correctly.
+
+## 3. Fine-tuning experiment on Adaption (Enron data)
 
 | Item | Value |
 |---|---|
-| Task | Text classification, spam or ham, framed as instruction following |
-| Base model | Mixtral-8x7B-Instruct-v0.1 (a mixture-of-experts transformer LLM) |
-| Training method | Supervised instruction fine-tuning with **LoRA** (Low-Rank Adaptation) |
-| LoRA settings | rank 16, alpha 32, dropout 0.1, on the q, k, v and o attention projections |
-| Optimizer settings | learning rate 3e-5, cosine schedule, warmup ratio 0.07, 2 epochs, weight decay 0.01, max grad norm 1.0 |
-| Tuning | Adaption AutoScientist ran 3 iterations and picked these settings automatically |
-| Training example format | Prompt: `Classify the following email as either 'spam' or 'ham'. Respond with one word.` + Subject + Message. Target: `spam` or `ham` |
-| Score | Best win rate 0.7464 (target 0.90). This is Adaption's comparison score, not accuracy |
+| Base model | Mixtral-8x7B-Instruct-v0.1 (mixture-of-experts transformer) |
+| Method | Instruction fine-tuning with LoRA (rank 16, alpha 32, dropout 0.1, on q, k, v, o attention layers) |
+| Settings | 2 epochs, learning rate 3e-5, cosine schedule, found by Adaption AutoScientist in 3 iterations |
+| Best win rate | 0.7464 (target 0.90). This is Adaption's comparison score, not accuracy |
+| Files | `adapted_training_data.csv` (1,942 training rows, 1,907 ham and 35 spam), `test_set.csv` (200 emails), `training_run.json` |
 
-All numbers are in `training_run.json`.
+`train_model.py` ran with `--max-rows 2000`, which left 1,942 rows after deduplication. The rows are the earliest emails by date and almost all ham, so this training data is weak, and it carries the label problem described above. This model is not used by the app, and its accuracy has not been measured. Run `python train_model.py --show-results` to print these details.
 
-## Training data: what is really in it
+## Files
 
-- `train_model.py` ran with `--max-rows 2000`. After removing duplicates this left **1,942 rows**, not the full 33,716.
-- The rows are the **earliest emails by date** (10 Dec 1999 to 8 Nov 2000), not a random sample.
-- Target labels in the training data: **1,907 ham and only 35 spam** (about 1.8% spam). The original dataset is about 51% spam.
-- The 35 spam rows are golf-course promotion emails. In the original file they are labeled `ham`, and Adaption's adaptation step changed their target to `spam`.
-
-So the model saw almost no spam examples. It is a weak training set for spam detection.
-
-## Testing data
-
-`test_set.csv` is balanced (100 spam, 100 ham) and does not overlap with the training data. It has been prepared but **no accuracy has been measured on it yet**. Running the 200 emails through the model uses Adaption credits.
-
-## What the live app uses
-
-The Inference Stack could not host the trained Mixtral adapter, so the running app uses Gemma 4 31B Instruct with the same prompt. The trained adapter has not been evaluated or deployed.
+| File | Source |
+|---|---|
+| `enron_spam_data.csv` | Original Kaggle file, not committed (54 MB). Create it with `python download_data.py` |
+| `adapted_training_data.csv`, `test_set.csv`, `training_run.json` | Created by `python download_data.py` |
+| `spamassassin_emails.csv`, `ml_train.csv`, `ml_test.csv`, `ml_results.json` | Created by `python train_ml_model.py` |

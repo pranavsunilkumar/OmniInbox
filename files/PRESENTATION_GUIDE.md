@@ -47,16 +47,18 @@ Build a working web inbox that uses a cloud LLM to (1) filter spam, (2) summariz
 Browser (index.html)
    |  JSON over HTTP, localhost:8000
    v
-FastAPI backend (app.py)   <- holds the secret API key, builds prompts, checks the answer
-   |  Adaption Python SDK
-   v
-Adaption Inference Stack  ->  Gemma 4 31B Instruct (cloud)
+FastAPI backend (app.py)   <- holds the secret API key, runs the ML model, builds prompts
+   |                          |
+   | /classify                | /summarize, /reply, /briefing (Adaption Python SDK)
+   v                          v
+ML model (TF-IDF + Naive Bayes,    Adaption Inference Stack -> Gemma 4 31B (cloud LLM)
+model/spam_model.joblib, local)
 ```
 
 1. The user opens an email or clicks a button in the page.
 2. The page sends the subject and body to the backend.
-3. The backend wraps them in a prompt, for example: "Classify the following email as either 'spam' or 'ham'. Respond with one word."
-4. The model answers. The backend checks that the answer is exactly `spam` or `ham`, then sends it back.
+3. For spam detection, the backend runs the trained ML model (TF-IDF features, then Naive Bayes) on the text. It is local, instant and free. For summaries, replies and the briefing, it wraps the text in a prompt for the cloud LLM.
+4. The backend sends back `spam` or `ham` (or the generated text).
 5. The page moves the email to Spam or keeps it in the Inbox and shows a label.
 
 The API key lives only on the backend, so the browser never sees it.
@@ -80,27 +82,27 @@ Python 3.14, FastAPI, Uvicorn, Pydantic, python-dotenv, the `adaption` SDK, HTML
 
 ---
 
-## 2. The model: what was trained and what runs live
+## 2. The models: what the app uses
 
-Be clear about both. Examiners often ask.
+OmniInbox uses two kinds of models. Know the difference.
 
-**Training (done):**
-- Platform: Adaption AutoScientist.
-- Base model: Mixtral-8x7B-Instruct.
-- Method: instruction fine-tuning with LoRA.
-- Data: 1,942 Enron emails (the earliest by date), each as "instruction + email -> spam or ham". Only 35 of them are spam, so the training set is very imbalanced.
-- Best settings found: 2 epochs, learning rate 3e-5, LoRA rank 16, alpha 32, dropout 0.1, on the attention layers (q, k, v, o projections).
-- Result: 3 of 3 iterations finished, best **win rate 0.7464** (target was 0.90).
+**A. Spam detection: classic machine learning (this is the ML algorithm)**
+- Script: `train_ml_model.py`. Model file: `model/spam_model.joblib`. The backend (`app.py`) loads it for every `/classify` request.
+- Algorithm: **TF-IDF features + Multinomial Naive Bayes**, supervised learning. In a trial on the same split, a Linear SVM scored slightly higher (98.98% accuracy), but Naive Bayes was chosen.
+- Data: SpamAssassin public corpus, 5,907 real emails (4,108 ham, 1,799 spam). 80% for training (4,725), 20% for testing (1,182).
+- Everything is visible in the IDE: `data/ml_train.csv`, `data/ml_test.csv`, `data/ml_results.json`, `data/README.md`.
 
-**What the live app uses:**
-- The fine-tuned Mixtral model could not be selected when creating the Inference Stack, because the stack only offered Adaption's base models.
-- So the running app uses **Gemma 4 31B Instruct** with the same classification prompt (prompt-based, zero-shot).
-- Summary, reply and briefing also use this same model through prompts.
+**B. Summary, reply and briefing: LLM**
+- Gemma 4 31B Instruct on Adaption, used only through prompts. No training.
 
-Suggested wording: "We fine-tuned a model on the Enron dataset using Adaption AutoScientist. For deployment we used Gemma 4 31B with the same task prompt, because the fine-tuned adapter was not selectable in the hosting stack. The fine-tuned adapter is downloadable, so deploying it is future work."
+**C. Fine-tuning experiment (not used by the app)**
+- Mixtral-8x7B fine-tuned with LoRA on 1,942 Enron emails through Adaption AutoScientist (win rate 0.7464, target 0.90). This model was not deployed and its accuracy was not measured. The training data was weak: 1,907 ham and only 35 spam.
+
+**Why not the Enron data for the ML model?** A first test gave 99.94% accuracy, but the model had learned dates and company words (spam rows are from 2004 and 2005, ham rows from 1999 to 2002) and called "You WON a free prize!!!" ham. We switched to SpamAssassin, where the same demo emails are classified correctly.
+
+Suggested wording: "The app detects spam with a classic ML pipeline, TF-IDF plus Naive Bayes, trained on the SpamAssassin corpus and tested on 1,182 unseen emails. An LLM handles summaries and replies."
 
 ---
-
 ## 3. Step-by-step: how we built it
 
 1. **Defined the idea.** An AI inbox that filters spam, based on the "OmniInbox AI" demo layout.
@@ -120,49 +122,42 @@ Suggested wording: "We fine-tuned a model on the Enron dataset using Adaption Au
 13. **Redesigned the interface** as a Gmail-style inbox: sidebar, email list, reading view, compose window, search, star, delete, and report spam with undo. The inbox is saved in the browser's localStorage.
 14. **Added AI features.** New backend endpoints `/summarize`, `/reply` and `/briefing`, and page buttons for each. Added three demo accounts with an account filter.
 15. **Tested the new features.** Called each endpoint with a sample work email and checked the summary, reply and briefing.
-16. **Renamed the project to OmniInbox** in the page, code and documents.
-17. **Pushed to GitHub:** https://github.com/pranavsunilkumar/OmniInbox. Before pushing we checked that no API key was in any committed file.
+16. **Added a classic ML model for spam detection** (`train_ml_model.py`). We downloaded the SpamAssassin corpus, split it 80/20, built TF-IDF features, and trained a Naive Bayes classifier. A first attempt on the Enron data gave a suspicious 99.94% because the labels followed dates, so we switched datasets. It reached 98.05% accuracy on the test set and is saved to `model/spam_model.joblib`. The backend `/classify` now uses it.
+17. **Renamed the project to OmniInbox** in the page, code and documents.
+18. **Pushed to GitHub:** https://github.com/pranavsunilkumar/OmniInbox. Before pushing we checked that no API key was in any committed file.
 
 ---
 
-## 4. Accuracy: what we have and what we do not
+## 4. Accuracy
 
-### 4.1 Honest summary
+### 4.1 Results of the ML model (measured)
 
-We have **no measured accuracy, precision, recall or F1** for this model. Do not quote a percentage that was not measured. What exists:
+Test set: 1,182 emails (822 ham, 360 spam) that the model never saw in training.
 
-| Evidence | Value | What it means |
-|---|---|---|
-| Training win rate | 0.7464 (target 0.90) | Adaption's score comparing model answers against a reference. It is **not** accuracy |
-| Manual tests on the live app | 5 of 5 correct | Tiny sample. It shows the app works, not how accurate it is on thousands of emails |
+| Accuracy | Precision | Recall | F1 |
+|---|---|---|---|
+| **0.9805** | 0.9801 | 0.9556 | 0.9677 |
 
-The 5 manual tests:
-
-| Email | Expected | Result |
-|---|---|---|
-| "You WON a free prize!!!" | spam | spam |
-| "Meeting tomorrow" | ham | ham |
-| "Urgent: your account is suspended" (phishing) | spam | spam |
-| "AIML mini project submission" (from professor) | ham | ham |
-| "Weekly sync: dashboard demo on Thursday" | ham | ham |
-
-### 4.2 What to say if asked "what is the accuracy?"
-
-"We did not run a full evaluation on a held-out test set yet. The training run reached a win rate of 0.7464 against a 0.90 target, and our manual tests on five typical spam and normal emails were all correct. A proper evaluation with accuracy, precision, recall and F1 on a held-out split is our next step."
-
-### 4.3 How to get a real number (recommended before the viva)
-
-1. Download `enron_spam_data.csv` from Kaggle.
-2. Randomly pick about 200 emails (100 spam, 100 ham).
-3. Send each to `/classify` and compare with the true label.
-4. Compute accuracy, precision, recall, F1, and the confusion matrix:
+Confusion matrix for Naive Bayes:
 
 | | Predicted spam | Predicted ham |
 |---|---|---|
-| **Actual spam** | True positive | False negative |
-| **Actual ham** | False positive | True negative |
+| Actual spam | 344 | 16 |
+| Actual ham | 7 | 815 |
 
-200 requests use Adaption credits. Ask for an evaluation script if you want one. Report the result as measured on that sample only.
+7 good emails were wrongly marked as spam, and 16 spam emails got through. Run `python train_ml_model.py` to reproduce this output.
+
+Manual check on 8 demo emails (spam, phishing, work, college, GitHub, friend): 8 of 8 correct.
+
+### 4.2 What to say if asked "what is the accuracy?"
+
+"The ML model reaches 98.05% accuracy on 1,182 held-out emails, with 98.0% precision and 95.6% recall for spam. The data is the SpamAssassin corpus from 2002 to 2005, so accuracy on today's spam would likely be lower."
+
+### 4.3 Things to be honest about
+
+- The Mixtral fine-tuning experiment has no accuracy figure. Its win rate (0.7464) is Adaption's comparison score and is not accuracy.
+- The summary, reply and briefing features were checked by hand only, not with metrics.
+- The Enron dataset gave 99.94% accuracy for the wrong reason (dates), which is why it was not used.
 
 ### 4.4 Metric definitions (for questions)
 
@@ -173,7 +168,6 @@ The 5 manual tests:
 - For email, **false positives** (a real email marked spam) are usually worse than missed spam.
 
 ---
-
 ## 5. How to demonstrate (about 8 minutes)
 
 ### 5.1 Before the demo
@@ -227,28 +221,34 @@ The 5 manual tests:
 
 ## 6. Limitations (say them first)
 
-1. The live app uses base Gemma 4 31B with a prompt, not the fine-tuned model.
-2. No formal accuracy test yet. The win rate is not accuracy, and 5 manual tests are a small sample.
-3. The training win rate (0.7464) was below the 0.90 target.
+1. The ML model was trained on SpamAssassin emails from 2002 to 2005. Modern spam and phishing look different, so real accuracy is likely lower than the 98.05% measured on that data.
+2. The Mixtral fine-tuning experiment is not used by the app and has no measured accuracy. Its win rate (0.7464, target 0.90) is not accuracy.
+3. Summaries, replies and briefings come from a base LLM through prompts and were only checked by hand.
 4. Replies can contain invented details, so they must be reviewed.
 5. Accounts are demo data. Real Gmail or Outlook would need OAuth and their APIs.
 6. Every AI call costs Adaption credits and needs the internet.
 7. The backend runs locally and allows all origins, which is acceptable for a demo but not for production.
-8. The training data is small (1,942 rows) and almost all ham (1,907 ham, 35 spam), taken from the earliest emails by date. The model saw very few spam examples.
+8. The Enron fine-tuning data is small (1,942 rows) and almost all ham (1,907 ham, 35 spam). The Enron dataset's labels follow dates, so it was not used for the ML model.
 
 ## 7. Likely viva questions and answers
 
-**Why use an LLM instead of Naive Bayes or logistic regression?**
-Classic models need hand-built features and only classify. An LLM understands context, handles phishing wording, and can also summarize and write replies with the same model. A classic model could be faster and cheaper for classification alone.
+**Which ML algorithm did you use?**
+TF-IDF feature extraction with a Multinomial Naive Bayes classifier. This is supervised learning on labeled emails. In a trial on the same split, a Linear SVM scored slightly higher (98.98% accuracy, 7 missed spam instead of 16), but we use Naive Bayes.
+
+**What is Naive Bayes?**
+It uses Bayes' theorem: it estimates how likely each word is in spam and in ham emails from the training data, then multiplies those probabilities for all words in a new email and picks the more likely class. It is called "naive" because it assumes the words are independent of each other. That assumption is not true, but the method is fast, simple, needs little data, and works well for text.
+
+**Why also use an LLM?**
+Classification is a task for classic ML: it is fast, free and measurable. An LLM is used for tasks classic models cannot do, such as summarizing and writing replies.
+
+**Why not the fine-tuned Mixtral model?**
+It could not be hosted in the Adaption stack, it was trained on a weak dataset (35 spam examples), and the classic ML model is simpler and measurably accurate.
 
 **What is LoRA?**
 Instead of updating all model weights, LoRA trains small low-rank matrices added to the attention layers. It needs far less memory and time.
 
-**Why does the app run Gemma and not your fine-tuned model?**
-The hosting stack only listed base models, so the fine-tuned adapter could not be attached. The adapter can be downloaded for future deployment.
-
 **What is the accuracy?**
-See Section 4.2. Do not give a number we did not measure.
+98.05% on 1,182 held-out emails (precision 98.0%, recall 95.6% for spam). See Section 4.
 
 **What is the win rate?**
 Adaption's comparison score of the model's answers against a reference. 0.7464 means below the 0.90 target. It is not the same as accuracy.
@@ -256,14 +256,14 @@ Adaption's comparison score of the model's answers against a reference. 0.7464 m
 **How do you keep the API key safe?**
 It is stored in `.env` on the server side only, `.env` is in `.gitignore`, and the browser only talks to our backend.
 
-**What happens if the model gives a wrong or odd answer?**
-The backend accepts only `spam` or `ham`. Anything else returns an error. Users can correct a label with Report spam or Not spam.
+**What happens if the model is wrong?**
+Users can correct a label with Report spam or Not spam. The model can only answer spam or ham. Wrong answers are rare on the test data (23 of 1,182) but modern emails may differ.
 
 **Is it a real email client?**
 No. It works on pasted and sample emails. Connecting real accounts needs Gmail or Microsoft Graph APIs and OAuth, which is future work.
 
 **How would you improve it?**
-Evaluate on a held-out test set, deploy the fine-tuned model, connect real mailboxes, and use user corrections as new training data.
+Train on newer and larger email data, use user corrections as new training data, and connect real mailboxes.
 
 **Why is the project called OmniInbox?**
 It brings several accounts into one inbox, as in the "OmniInbox AI" demo we used as the design reference.

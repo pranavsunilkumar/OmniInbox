@@ -1,6 +1,7 @@
 """FastAPI backend for OmniInbox.
 
-The Adaption API key lives only here (loaded from the environment).
+Spam detection uses a trained scikit-learn model (see train_ml_model.py). Summaries, replies
+and briefings use an LLM on Adaption. The Adaption API key lives only here (loaded from the environment).
 Run with: uvicorn app:app --reload --port 8000
 """
 
@@ -98,9 +99,27 @@ def require_body(email: EmailIn) -> None:
         raise HTTPException(422, "Email body must not be empty.")
 
 
+ML_MODEL_FILE = "model/spam_model.joblib"
+_ml_model = None
+
+
+def get_ml_model():
+    """Load the trained scikit-learn model once. Returns None if it has not been trained yet."""
+    global _ml_model
+    if _ml_model is None and os.path.exists(ML_MODEL_FILE):
+        import joblib
+
+        _ml_model = joblib.load(ML_MODEL_FILE)
+    return _ml_model
+
+
 @app.post("/classify", response_model=PredictionOut)
 def classify(email: EmailIn):
+    """Spam detection. Uses the trained ML model (TF-IDF + Naive Bayes); falls back to the LLM."""
     require_body(email)
+    model = get_ml_model()
+    if model is not None:
+        return {"prediction": str(model.predict([email.subject + "\n" + email.message])[0])}
     prompt = PROMPT_TEMPLATE.format(subject=email.subject, message=email.message)
     return {"prediction": parse_label(ask_model(prompt))}
 

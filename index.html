@@ -170,7 +170,7 @@
     <div class="side-title">Accounts</div>
     <nav id="accounts"></nav>
     <div class="side-foot">
-      Spam detection, summaries, replies and briefings come from your Adaption model through the local backend.
+      Spam detection uses a trained machine learning model (TF-IDF + Naive Bayes). Summaries, replies and briefings use an LLM.
       Accounts are demo accounts.<br><br>
       <button class="link" id="reset">Reset demo inbox</button>
     </div>
@@ -293,7 +293,7 @@
     if (m.status === "pending") return `<span class="chip wait">Not checked</span>`;
     if (m.status === "error") return `<span class="chip err" title="${esc(m.error)}">Check failed</span>`;
     const who = m.manual ? " (you)" : "";
-    const tip = m.manual ? "Marked by you" : "Classified by the AI model";
+    const tip = m.manual ? "Marked by you" : "Classified by the ML model";
     return m.label === "spam"
       ? `<span class="chip spam" title="${tip}">Spam${who}</span>`
       : `<span class="chip ham" title="${tip}">Safe${who}</span>`;
@@ -390,15 +390,15 @@
     let banner = "";
     if (m.status === "done" && isSpam) {
       banner = `<div class="banner spam"><span class="grow"><b>Why is this message in spam?</b><br>
-        ${m.manual ? "You reported this email as spam." : "The AI model classified this email as spam. Be careful with links and attachments."}</span>
+        ${m.manual ? "You reported this email as spam." : "The ML model classified this email as spam. Be careful with links and attachments."}</span>
         <button class="text-btn" data-act="notspam" data-id="${m.id}">Report not spam</button></div>`;
     } else if (m.status === "done") {
-      banner = `<div class="banner ham"><span class="grow">${m.manual ? "You marked this email as safe." : "The AI model classified this email as safe."}</span></div>`;
+      banner = `<div class="banner ham"><span class="grow">${m.manual ? "You marked this email as safe." : "The ML model classified this email as safe."}</span></div>`;
     } else if (m.status === "error") {
       banner = `<div class="banner err"><span class="grow"><b>Could not classify this email.</b><br>${esc(m.error)}</span>
         <button class="text-btn" data-act="recheck" data-id="${m.id}">Try again</button></div>`;
     } else if (m.status === "checking") {
-      banner = `<div class="banner" style="background:#f1f3f4"><span class="spin"></span><span class="grow">The AI model is checking this email...</span></div>`;
+      banner = `<div class="banner" style="background:#f1f3f4"><span class="spin"></span><span class="grow">The ML model is checking this email...</span></div>`;
     }
 
     $("#main").innerHTML = `
@@ -407,7 +407,7 @@
         ${isSpam
           ? `<button class="text-btn" data-act="notspam" data-id="${m.id}">Not spam</button>`
           : `<button class="text-btn" data-act="spam" data-id="${m.id}">Report spam</button>`}
-        <button class="icon-btn" data-act="recheck" data-id="${m.id}" title="Classify again with the AI model" aria-label="Classify again">&#8635;</button>
+        <button class="icon-btn" data-act="recheck" data-id="${m.id}" title="Classify again with the ML model" aria-label="Classify again">&#8635;</button>
         <button class="icon-btn" data-act="delete" data-id="${m.id}" title="Delete" aria-label="Delete">&#128465;</button>
         <button class="icon-btn" data-act="star" data-id="${m.id}" title="Star" aria-label="Star" style="color:${m.starred ? "#f4b400" : ""}">${m.starred ? "&#9733;" : "&#9734;"}</button>
       </div>

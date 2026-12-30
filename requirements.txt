@@ -4,3 +4,5 @@ uvicorn
 pydantic
 python-dotenv
 kagglehub
+scikit-learn>=1.10
+joblib
