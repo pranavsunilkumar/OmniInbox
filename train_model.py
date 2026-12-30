@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 KAGGLE_URL = "https://www.kaggle.com/datasets/marcelwiechmann/enron-spam-data"
 KAGGLE_FILES = ["enron_spam_data.csv"]
 
-# Must match PROMPT_TEMPLATE's instruction line in app.py.
+# PROMPT_TEMPLATE's instruction line in app.py.
 UNIVERSAL_PROMPT = "Classify the following email as either 'spam' or 'ham'. Respond with one word."
 
 

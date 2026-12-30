@@ -25,7 +25,8 @@ Spam and phishing emails waste time and can steal credentials or money. Users wi
 | Source | Kaggle, https://www.kaggle.com/datasets/marcelwiechmann/enron-spam-data |
 | File | `enron_spam_data.csv` |
 | Columns used | `Subject`, `Message` (input), `Spam/Ham` (label) |
-| Rows imported | 33,716 emails |
+| Rows imported | 33,716 emails (17,171 spam, 16,545 ham) |
+| Rows trained on | **1,942** (first 2,000 by date after deduplication; 1,907 ham and 35 spam). See `data/README.md` |
 
 The dataset comes from the Enron email corpus, with real company emails as ham and collected spam emails.
 
@@ -42,7 +43,7 @@ Training used the Adaption Python SDK (`adaption` package, version 0.21.0). All 
    - Completion (target): the `Spam/Ham` label.
    - Recipes: deduplication on; prompt rephrasing and reasoning traces off, so the training prompt matches the prompt the app sends.
    - Output style: "Answer with exactly one lowercase word: spam or ham."
-   - Estimated cost: 20 credits. 33,716 rows were adapted.
+   - Estimated cost: 20 credits. The run used `--max-rows 2000`, which left 1,942 rows after deduplication.
 3. **Training (AutoScientist):** Adaption's automated fine-tuning service chose the training setup and ran the experiments.
 
 ### 4.2 Training result
@@ -141,7 +142,7 @@ No formal accuracy, precision, recall or F1 evaluation on a held-out test set wa
 - The live app uses the base Gemma model with a prompt, not the fine-tuned Mixtral model, because the trained adapter could not be selected in the Inference Stack.
 - Only a handful of manual tests were run. There are no accuracy, precision, recall or F1 numbers.
 - The training win rate (0.7464) stayed below the 0.90 target.
-- `--max-rows 2000` was passed for the trial run, but all 33,716 rows were imported and adapted.
+- The training data is small (1,942 rows) and almost all ham (1,907 ham, 35 spam), taken from the earliest emails by date. The model saw very few spam examples.
 - Generated replies can contain invented details and must be checked before sending.
 - Accounts are demo data; real Gmail or Outlook would need OAuth and the providers' mail APIs.
 - Each model call costs Adaption credits. Summaries, replies and briefings run only on button clicks.

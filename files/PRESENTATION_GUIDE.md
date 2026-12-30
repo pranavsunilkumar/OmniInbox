@@ -38,7 +38,7 @@ Build a working web inbox that uses a cloud LLM to (1) filter spam, (2) summariz
 ### 1.5 Dataset
 
 - **Enron Spam Data** from Kaggle (https://www.kaggle.com/datasets/marcelwiechmann/enron-spam-data).
-- 33,716 emails. Columns used: `Subject`, `Message`, and `Spam/Ham` (the label).
+- 33,716 emails in total (17,171 spam, 16,545 ham). Only 1,942 were used for training (see Section 2). Columns used: `Subject`, `Message`, and `Spam/Ham` (the label).
 - Based on the real Enron company email corpus. Ham is real business email, and spam is collected spam.
 
 ### 1.6 How it works (architecture)
@@ -88,7 +88,7 @@ Be clear about both. Examiners often ask.
 - Platform: Adaption AutoScientist.
 - Base model: Mixtral-8x7B-Instruct.
 - Method: instruction fine-tuning with LoRA.
-- Data: the 33,716 Enron emails, each as "instruction + email -> spam or ham".
+- Data: 1,942 Enron emails (the earliest by date), each as "instruction + email -> spam or ham". Only 35 of them are spam, so the training set is very imbalanced.
 - Best settings found: 2 epochs, learning rate 3e-5, LoRA rank 16, alpha 32, dropout 0.1, on the attention layers (q, k, v, o projections).
 - Result: 3 of 3 iterations finished, best **win rate 0.7464** (target was 0.90).
 
@@ -112,7 +112,7 @@ Suggested wording: "We fine-tuned a model on the Enron dataset using Adaption Au
 5. **Stored secrets safely.** Put the key in a `.env` file, listed `.env` in `.gitignore`, and committed only `.env.example` with placeholders.
 6. **Wrote `train_model.py`.** It imports the Kaggle dataset into Adaption, adapts it into instruction examples (prompt + Subject + Message -> label), prints a credit estimate, and starts AutoScientist training.
 7. **Fixed an authentication error.** The first run failed with "401 Invalid or revoked API key" because `.env` still held the placeholder key. Replacing it with the real key fixed it.
-8. **Trained the model.** Ran `python train_model.py`. It imported 33,716 rows, adapted them (about 20 estimated credits), and training ran for about an hour in the cloud until the status was `succeeded`.
+8. **Trained the model.** Ran `python train_model.py`. It imported 33,716 rows, adapted the first 1,942 after the `--max-rows 2000` limit and deduplication (about 20 estimated credits), and training ran for about an hour in the cloud until the status was `succeeded`.
 9. **Created an Inference Stack.** In the Adaption dashboard we created a stack to serve a model. The trained Mixtral model was not in the list, so the stack uses Gemma 4 31B Instruct (`stack/gemma-4-31b-it-1`). We put this ID in `.env` as `ADAPTION_MODEL_ID`.
 10. **Wrote the backend `app.py`.** A FastAPI server with `/health` and `/classify`. It builds the prompt, calls the model, validates that the answer is `spam` or `ham`, and turns API errors into clear messages. CORS is enabled so the HTML page can call it.
 11. **Tested the backend.** Sent a spam email and a normal email. Got `spam` and `ham`.
@@ -207,7 +207,7 @@ The 5 manual tests:
 
 1. The problem: spam, phishing, and too much time spent on email.
 2. The idea: one AI inbox that filters, summarizes, replies and briefs.
-3. The data: 33,716 Enron emails.
+3. The data: the Enron spam dataset (33,716 emails), 1,942 used for training. Show the `data/` folder.
 4. The model work: LoRA fine-tuning with AutoScientist, and the deployed Gemma model.
 5. The architecture: browser, FastAPI backend, cloud model.
 6. Security: the API key is only on the server, and `.env` is not in GitHub.
@@ -234,7 +234,7 @@ The 5 manual tests:
 5. Accounts are demo data. Real Gmail or Outlook would need OAuth and their APIs.
 6. Every AI call costs Adaption credits and needs the internet.
 7. The backend runs locally and allows all origins, which is acceptable for a demo but not for production.
-8. The training script was run with `--max-rows 2000`, but the system still imported and adapted all 33,716 rows.
+8. The training data is small (1,942 rows) and almost all ham (1,907 ham, 35 spam), taken from the earliest emails by date. The model saw very few spam examples.
 
 ## 7. Likely viva questions and answers
 
