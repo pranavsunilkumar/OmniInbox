@@ -37,9 +37,9 @@ Build a working web inbox that uses a cloud LLM to (1) filter spam, (2) summariz
 
 ### 1.5 Dataset
 
-- **Enron Spam Data** from Kaggle (https://www.kaggle.com/datasets/marcelwiechmann/enron-spam-data).
-- 33,716 emails in total (17,171 spam, 16,545 ham). Only 1,942 were used for training (see Section 2). Columns used: `Subject`, `Message`, and `Spam/Ham` (the label).
-- Based on the real Enron company email corpus. Ham is real business email, and spam is collected spam.
+- **Enron Spam dataset from Kaggle**: "Spam Mails Dataset" by venky73 (https://www.kaggle.com/datasets/venky73/spam-mails-dataset), the `enron1` part of the Enron-Spam corpus. 4,893 emails after removing duplicates (3,432 ham, 1,461 spam). Ham is real Enron employee email.
+- **SpamAssassin public corpus** (https://spamassassin.apache.org/old/publiccorpus/): 5,907 emails (4,108 ham, 1,799 spam). It is added so the model also handles non-Enron email.
+- Combined: 10,800 labeled emails (7,540 ham, 3,260 spam).
 
 ### 1.6 How it works (architecture)
 
@@ -88,19 +88,19 @@ OmniInbox uses two kinds of models. Know the difference.
 
 **A. Spam detection: classic machine learning (this is the ML algorithm)**
 - Script: `train_ml_model.py`. Model file: `model/spam_model.joblib`. The backend (`app.py`) loads it for every `/classify` request.
-- Algorithm: **TF-IDF features + Multinomial Naive Bayes**, supervised learning. In a trial on the same split, a Linear SVM scored slightly higher (98.98% accuracy), but Naive Bayes was chosen.
-- Data: SpamAssassin public corpus, 5,907 real emails (4,108 ham, 1,799 spam). 80% for training (4,725), 20% for testing (1,182).
+- Algorithm: **TF-IDF features + Multinomial Naive Bayes**, supervised learning. Naive Bayes is the chosen algorithm.
+- Data: Enron Spam dataset from Kaggle (venky73) plus the SpamAssassin corpus, 10,800 real labeled emails. 80% for training (8,640), 20% for testing (2,160).
 - Everything is visible in the IDE: `data/ml_train.csv`, `data/ml_test.csv`, `data/ml_results.json`, `data/README.md`.
 
 **B. Summary, reply and briefing: LLM**
 - Gemma 4 31B Instruct on Adaption, used only through prompts. No training.
 
 **C. Fine-tuning experiment (not used by the app)**
-- Mixtral-8x7B fine-tuned with LoRA on 1,942 Enron emails through Adaption AutoScientist (win rate 0.7464, target 0.90). This model was not deployed and its accuracy was not measured. The training data was weak: 1,907 ham and only 35 spam.
+- Mixtral-8x7B fine-tuned with LoRA on 1,942 Enron emails through Adaption AutoScientist (win rate 0.7464, target 0.90). This model was not deployed and its accuracy was not measured. It used a different Kaggle Enron file (marcelwiechmann) that turned out to be flawed, and the training data was weak: 1,907 ham and only 35 spam.
 
-**Why not the Enron data for the ML model?** A first test gave 99.94% accuracy, but the model had learned dates and company words (spam rows are from 2004 and 2005, ham rows from 1999 to 2002) and called "You WON a free prize!!!" ham. We switched to SpamAssassin, where the same demo emails are classified correctly.
+**Why two Kaggle Enron files, and why also SpamAssassin?** The Kaggle file "Enron Spam Data" (marcelwiechmann, 33,716 emails) is flawed: its 17,171 spam rows contain only 6 distinct emails, so a first test scored 99.94% by memorizing them and called "You WON a free prize!!!" ham. We use the venky73 Enron dataset instead, which has about 1,462 distinct real spam emails. Its ham is only Enron business email, so on its own the model called normal non-Enron mail spam. Adding SpamAssassin fixed that.
 
-Suggested wording: "The app detects spam with a classic ML pipeline, TF-IDF plus Naive Bayes, trained on the SpamAssassin corpus and tested on 1,182 unseen emails. An LLM handles summaries and replies."
+Suggested wording: "The app detects spam with a classic ML pipeline, TF-IDF plus Naive Bayes, trained on the Enron spam dataset from Kaggle plus the SpamAssassin corpus and tested on 2,160 unseen emails. An LLM handles summaries and replies."
 
 ---
 ## 3. Step-by-step: how we built it
@@ -122,7 +122,7 @@ Suggested wording: "The app detects spam with a classic ML pipeline, TF-IDF plus
 13. **Redesigned the interface** as a Gmail-style inbox: sidebar, email list, reading view, compose window, search, star, delete, and report spam with undo. The inbox is saved in the browser's localStorage.
 14. **Added AI features.** New backend endpoints `/summarize`, `/reply` and `/briefing`, and page buttons for each. Added three demo accounts with an account filter.
 15. **Tested the new features.** Called each endpoint with a sample work email and checked the summary, reply and briefing.
-16. **Added a classic ML model for spam detection** (`train_ml_model.py`). We downloaded the SpamAssassin corpus, split it 80/20, built TF-IDF features, and trained a Naive Bayes classifier. A first attempt on the Enron data gave a suspicious 99.94% because the labels followed dates, so we switched datasets. It reached 98.05% accuracy on the test set and is saved to `model/spam_model.joblib`. The backend `/classify` now uses it.
+16. **Added a classic ML model for spam detection** (`train_ml_model.py`). We downloaded the Enron spam dataset from Kaggle and the SpamAssassin corpus, combined them (10,800 emails), split them 80/20, built TF-IDF features, and trained a Naive Bayes classifier. A first attempt on the Enron data gave a suspicious 99.94% because the labels followed dates, so we switched datasets. It reached 97.64% accuracy on the test set and is saved to `model/spam_model.joblib`. The backend `/classify` now uses it.
 17. **Renamed the project to OmniInbox** in the page, code and documents.
 18. **Pushed to GitHub:** https://github.com/pranavsunilkumar/OmniInbox. Before pushing we checked that no API key was in any committed file.
 
@@ -132,32 +132,32 @@ Suggested wording: "The app detects spam with a classic ML pipeline, TF-IDF plus
 
 ### 4.1 Results of the ML model (measured)
 
-Test set: 1,182 emails (822 ham, 360 spam) that the model never saw in training.
+Test set: 2,160 emails (1,508 ham, 652 spam) that the model never saw in training. Accuracy by dataset: Enron 97.03%, SpamAssassin 98.14%.
 
 | Accuracy | Precision | Recall | F1 |
 |---|---|---|---|
-| **0.9805** | 0.9801 | 0.9556 | 0.9677 |
+| **0.9764** | 0.9793 | 0.9417 | 0.9601 |
 
 Confusion matrix for Naive Bayes:
 
 | | Predicted spam | Predicted ham |
 |---|---|---|
-| Actual spam | 344 | 16 |
-| Actual ham | 7 | 815 |
+| Actual spam | 614 | 38 |
+| Actual ham | 13 | 1,495 |
 
-7 good emails were wrongly marked as spam, and 16 spam emails got through. Run `python train_ml_model.py` to reproduce this output.
+13 good emails were wrongly marked as spam, and 38 spam emails got through. Run `python train_ml_model.py` to reproduce this output.
 
 Manual check on 8 demo emails (spam, phishing, work, college, GitHub, friend): 8 of 8 correct.
 
 ### 4.2 What to say if asked "what is the accuracy?"
 
-"The ML model reaches 98.05% accuracy on 1,182 held-out emails, with 98.0% precision and 95.6% recall for spam. The data is the SpamAssassin corpus from 2002 to 2005, so accuracy on today's spam would likely be lower."
+"The ML model reaches 97.64% accuracy on 2,160 held-out emails, with 97.9% precision and 94.2% recall for spam. The data is the Enron spam dataset from Kaggle plus the SpamAssassin corpus, from 2000 to 2005, so accuracy on today's spam would likely be lower."
 
 ### 4.3 Things to be honest about
 
 - The Mixtral fine-tuning experiment has no accuracy figure. Its win rate (0.7464) is Adaption's comparison score and is not accuracy.
 - The summary, reply and briefing features were checked by hand only, not with metrics.
-- The Enron dataset gave 99.94% accuracy for the wrong reason (dates), which is why it was not used.
+- The first Enron file we tried (marcelwiechmann) gave 99.94% accuracy for the wrong reason: its spam is 6 distinct emails repeated. We replaced it with the venky73 Enron dataset.
 
 ### 4.4 Metric definitions (for questions)
 
@@ -201,7 +201,7 @@ Manual check on 8 demo emails (spam, phishing, work, college, GitHub, friend): 8
 
 1. The problem: spam, phishing, and too much time spent on email.
 2. The idea: one AI inbox that filters, summarizes, replies and briefs.
-3. The data: the Enron spam dataset (33,716 emails), 1,942 used for training. Show the `data/` folder.
+3. The data: the Enron spam dataset from Kaggle plus SpamAssassin, 10,800 emails. Show the `data/` folder.
 4. The model work: LoRA fine-tuning with AutoScientist, and the deployed Gemma model.
 5. The architecture: browser, FastAPI backend, cloud model.
 6. Security: the API key is only on the server, and `.env` is not in GitHub.
@@ -221,7 +221,7 @@ Manual check on 8 demo emails (spam, phishing, work, college, GitHub, friend): 8
 
 ## 6. Limitations (say them first)
 
-1. The ML model was trained on SpamAssassin emails from 2002 to 2005. Modern spam and phishing look different, so real accuracy is likely lower than the 98.05% measured on that data.
+1. The ML model was trained on emails from 2000 to 2005 (Enron and SpamAssassin). Modern spam and phishing look different, so real accuracy is likely lower than the 97.64% measured on that data.
 2. The Mixtral fine-tuning experiment is not used by the app and has no measured accuracy. Its win rate (0.7464, target 0.90) is not accuracy.
 3. Summaries, replies and briefings come from a base LLM through prompts and were only checked by hand.
 4. Replies can contain invented details, so they must be reviewed.
@@ -233,7 +233,7 @@ Manual check on 8 demo emails (spam, phishing, work, college, GitHub, friend): 8
 ## 7. Likely viva questions and answers
 
 **Which ML algorithm did you use?**
-TF-IDF feature extraction with a Multinomial Naive Bayes classifier. This is supervised learning on labeled emails. In a trial on the same split, a Linear SVM scored slightly higher (98.98% accuracy, 7 missed spam instead of 16), but we use Naive Bayes.
+TF-IDF feature extraction with a Multinomial Naive Bayes classifier. This is supervised learning on labeled emails. We chose Naive Bayes because it is simple, fast and works well for text.
 
 **What is Naive Bayes?**
 It uses Bayes' theorem: it estimates how likely each word is in spam and in ham emails from the training data, then multiplies those probabilities for all words in a new email and picks the more likely class. It is called "naive" because it assumes the words are independent of each other. That assumption is not true, but the method is fast, simple, needs little data, and works well for text.
@@ -248,7 +248,7 @@ It could not be hosted in the Adaption stack, it was trained on a weak dataset (
 Instead of updating all model weights, LoRA trains small low-rank matrices added to the attention layers. It needs far less memory and time.
 
 **What is the accuracy?**
-98.05% on 1,182 held-out emails (precision 98.0%, recall 95.6% for spam). See Section 4.
+97.64% on 2,160 held-out emails (precision 97.9%, recall 94.2% for spam). See Section 4.
 
 **What is the win rate?**
 Adaption's comparison score of the model's answers against a reference. 0.7464 means below the 0.90 target. It is not the same as accuracy.
@@ -257,7 +257,7 @@ Adaption's comparison score of the model's answers against a reference. 0.7464 m
 It is stored in `.env` on the server side only, `.env` is in `.gitignore`, and the browser only talks to our backend.
 
 **What happens if the model is wrong?**
-Users can correct a label with Report spam or Not spam. The model can only answer spam or ham. Wrong answers are rare on the test data (23 of 1,182) but modern emails may differ.
+Users can correct a label with Report spam or Not spam. The model can only answer spam or ham. Wrong answers are uncommon on the test data (51 of 2,160) but modern emails may differ.
 
 **Is it a real email client?**
 No. It works on pasted and sample emails. Connecting real accounts needs Gmail or Microsoft Graph APIs and OAuth, which is future work.

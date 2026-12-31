@@ -3,5 +3,5 @@
 __pycache__/
 keys.txt
 kaggle.json
-data/enron_spam_data.csv
+enron_spam_data.csv
 *.tar.zst

@@ -1,20 +1,33 @@
 {
   "algorithm": "TF-IDF + Multinomial Naive Bayes",
-  "dataset": "SpamAssassin public corpus",
-  "total_emails": 5907,
-  "train_size": 4725,
-  "test_size": 1182,
+  "datasets": [
+    "Enron spam (Kaggle: venky73/spam-mails-dataset)",
+    "SpamAssassin public corpus"
+  ],
+  "total_emails": 10800,
+  "train_size": 8640,
+  "test_size": 2160,
   "seed": 42,
   "scores": {
-    "accuracy": 0.9805414551607445,
-    "precision": 0.98005698005698,
-    "recall": 0.9555555555555556,
-    "f1": 0.9676511954992968
+    "accuracy": 0.9763888888888889,
+    "precision": 0.9792663476874003,
+    "recall": 0.941717791411043,
+    "f1": 0.9601250977326036
+  },
+  "accuracy_per_dataset": {
+    "Enron": {
+      "test_emails": 975,
+      "accuracy": 0.9702564102564103
+    },
+    "SpamAssassin": {
+      "test_emails": 1185,
+      "accuracy": 0.9814345991561182
+    }
   },
   "confusion_matrix": {
-    "spam_as_spam": 344,
-    "spam_as_ham": 16,
-    "ham_as_spam": 7,
-    "ham_as_ham": 815
+    "spam_as_spam": 614,
+    "spam_as_ham": 38,
+    "ham_as_spam": 13,
+    "ham_as_ham": 1495
   }
 }

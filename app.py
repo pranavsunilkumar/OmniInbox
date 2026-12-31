@@ -1,13 +1,14 @@
 """FastAPI backend for OmniInbox.
 
-Spam detection uses a trained scikit-learn model (see train_ml_model.py). Summaries, replies
-and briefings use an LLM on Adaption. The Adaption API key lives only here (loaded from the environment).
+Spam detection uses a trained scikit-learn model (see train_ml_model.py) and does not call Adaption.
+Summaries, replies and briefings use an LLM on Adaption. The Adaption API key lives only here (loaded from the environment).
 Run with: uvicorn app:app --reload --port 8000
 """
 
 import logging
 import os
-import re
+
+# import re  # unused now: only parse_label (the old LLM spam classifier) needed it
 
 import adaption
 from adaption import Adaption
@@ -19,12 +20,12 @@ from pydantic import BaseModel, Field
 load_dotenv()
 log = logging.getLogger("omniinbox")
 
-# Must match the training prompt in train_model.py exactly.
-PROMPT_TEMPLATE = (
-    "Classify the following email as either 'spam' or 'ham'. Respond with one word."
-    "\n\nSubject: {subject}\nMessage: {message}"
-)
-LABELS = {"spam", "ham"}
+# --- Unused: old LLM-based spam classifier (replaced by the Naive Bayes model below) ---
+# PROMPT_TEMPLATE = (
+#     "Classify the following email as either 'spam' or 'ham'. Respond with one word."
+#     "\n\nSubject: {subject}\nMessage: {message}"
+# )
+# LABELS = {"spam", "ham"}
 
 app = FastAPI(title="OmniInbox")
 
@@ -58,13 +59,14 @@ class PredictionOut(BaseModel):
     prediction: str
 
 
-def parse_label(text: str) -> str:
-    """Normalize model output to 'spam' or 'ham'."""
-    words = re.findall(r"[a-z]+", text.strip().lower())
-    label = words[0] if words else ""
-    if label not in LABELS:
-        raise HTTPException(502, "The model returned an unexpected answer. Check that ADAPTION_MODEL_ID points to your trained stack.")
-    return label
+# --- Unused: parsed the LLM's one-word spam/ham answer ---
+# def parse_label(text: str) -> str:
+#     """Normalize model output to 'spam' or 'ham'."""
+#     words = re.findall(r"[a-z]+", text.strip().lower())
+#     label = words[0] if words else ""
+#     if label not in LABELS:
+#         raise HTTPException(502, "The model returned an unexpected answer. Check that ADAPTION_MODEL_ID points to your trained stack.")
+#     return label
 
 
 @app.get("/health")
@@ -115,13 +117,16 @@ def get_ml_model():
 
 @app.post("/classify", response_model=PredictionOut)
 def classify(email: EmailIn):
-    """Spam detection. Uses the trained ML model (TF-IDF + Naive Bayes); falls back to the LLM."""
+    """Spam detection with the trained ML model (TF-IDF + Naive Bayes). No Adaption call."""
     require_body(email)
     model = get_ml_model()
-    if model is not None:
-        return {"prediction": str(model.predict([email.subject + "\n" + email.message])[0])}
-    prompt = PROMPT_TEMPLATE.format(subject=email.subject, message=email.message)
-    return {"prediction": parse_label(ask_model(prompt))}
+    if model is None:
+        raise HTTPException(503, "Spam model not found. Run: python train_ml_model.py")
+    return {"prediction": str(model.predict([email.subject + "\n" + email.message])[0])}
+
+    # --- Unused: old fallback that asked the Adaption LLM to classify the email ---
+    # prompt = PROMPT_TEMPLATE.format(subject=email.subject, message=email.message)
+    # return {"prediction": parse_label(ask_model(prompt))}
 
 
 # ---------- Extra AI features (use the same stack through plain prompts) ----------

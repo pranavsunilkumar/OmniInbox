@@ -1,7 +1,11 @@
 """Train the spam classifier: TF-IDF features + Multinomial Naive Bayes.
 
-Data:      SpamAssassin public corpus (real emails, labeled spam or ham)
-           https://spamassassin.apache.org/old/publiccorpus/
+Data (two real, labeled email datasets, combined):
+  1. Enron Spam dataset from Kaggle: "Spam Mails Dataset" by venky73
+     https://www.kaggle.com/datasets/venky73/spam-mails-dataset
+     (the enron1 part of the Enron-Spam corpus by Metsis et al.)
+  2. SpamAssassin public corpus
+     https://spamassassin.apache.org/old/publiccorpus/
 Pipeline:  email text -> TF-IDF features -> Naive Bayes -> spam / ham
 
 The trained model is tested on emails it never saw, then saved to
@@ -17,20 +21,26 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import tarfile
 import urllib.request
 from email import policy
 
 import joblib
+import kagglehub
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score
 from sklearn.model_selection import train_test_split
-from sklearn.pipeline import Pipeline
 from sklearn.naive_bayes import MultinomialNB
+from sklearn.pipeline import Pipeline
 
+# Dataset 1: Enron spam (Kaggle)
+KAGGLE_DATASET = "venky73/spam-mails-dataset"
+ENRON_FILE = "data/enron_spam_kaggle.csv"
+
+# Dataset 2: SpamAssassin. Archive name -> label
 BASE_URL = "https://spamassassin.apache.org/old/publiccorpus/"
-# archive name -> label
 ARCHIVES = {
     "20030228_easy_ham.tar.bz2": "ham",
     "20030228_easy_ham_2.tar.bz2": "ham",
@@ -38,12 +48,14 @@ ARCHIVES = {
     "20030228_spam.tar.bz2": "spam",
     "20050311_spam_2.tar.bz2": "spam",
 }
-DATA_FILE = "data/spamassassin_emails.csv"
+SPAMASSASSIN_FILE = "data/spamassassin_emails.csv"
+
 MODEL_FILE = "model/spam_model.joblib"
 RESULTS_FILE = "data/ml_results.json"
 TEST_SIZE = 0.2
 SEED = 42
 MAX_BODY = 5000
+csv.field_size_limit(10**8)
 
 
 def body_text(msg) -> str:
@@ -63,8 +75,16 @@ def body_text(msg) -> str:
     return ""
 
 
-def build_dataset() -> None:
-    """Download the corpus and write data/spamassassin_emails.csv."""
+def download_enron() -> None:
+    """Copy the Enron spam CSV from Kaggle into data/."""
+    os.makedirs("data", exist_ok=True)
+    folder = kagglehub.dataset_download(KAGGLE_DATASET)
+    shutil.copy(os.path.join(folder, "spam_ham_dataset.csv"), ENRON_FILE)
+    print(f"  saved the Kaggle Enron dataset to {ENRON_FILE}")
+
+
+def download_spamassassin() -> None:
+    """Download the SpamAssassin corpus and write data/spamassassin_emails.csv."""
     os.makedirs("data", exist_ok=True)
     seen, rows = set(), []
     for name, label in ARCHIVES.items():
@@ -81,27 +101,46 @@ def build_dataset() -> None:
                     continue
                 seen.add((subject, body))
                 rows.append((subject, body, label, name))
-    with open(DATA_FILE, "w", encoding="utf-8", newline="") as f:
+    with open(SPAMASSASSIN_FILE, "w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["Subject", "Message", "Spam/Ham", "Source"])
         writer.writerows(rows)
-    print(f"  saved {len(rows)} emails to {DATA_FILE}")
+    print(f"  saved {len(rows)} emails to {SPAMASSASSIN_FILE}")
 
 
 def load_rows():
-    texts, labels = [], []
-    with open(DATA_FILE, encoding="utf-8", newline="") as f:
+    """Return (texts, labels, sources) from both datasets, without duplicates."""
+    texts, labels, sources, seen = [], [], [], set()
+
+    # Enron: one "text" column that starts with "Subject: ..."
+    with open(ENRON_FILE, encoding="utf-8", errors="replace", newline="") as f:
         for row in csv.DictReader(f):
+            subject, _, body = row["text"].partition("\n")
+            subject = " ".join(subject.replace("Subject:", "", 1).split())
+            body = " ".join(body.split())[:MAX_BODY]
+            if not (subject or body) or (subject, body) in seen:
+                continue
+            seen.add((subject, body))
+            texts.append(subject + "\n" + body)
+            labels.append(row["label"])
+            sources.append("Enron")
+
+    with open(SPAMASSASSIN_FILE, encoding="utf-8", newline="") as f:
+        for row in csv.DictReader(f):
+            if (row["Subject"], row["Message"]) in seen:
+                continue
+            seen.add((row["Subject"], row["Message"]))
             texts.append(row["Subject"] + "\n" + row["Message"])
             labels.append(row["Spam/Ham"])
-    return texts, labels
+            sources.append("SpamAssassin")
+    return texts, labels, sources
 
 
-def save_csv(path, texts, labels):
+def save_csv(path, texts, labels, sources):
     with open(path, "w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(["Text", "Spam/Ham"])
-        writer.writerows(zip(texts, labels))
+        writer.writerow(["Text", "Spam/Ham", "Source"])
+        writer.writerows(zip(texts, labels, sources))
 
 
 def make_pipeline(classifier):
@@ -119,25 +158,35 @@ def make_pipeline(classifier):
     ])
 
 
+def counts(y):
+    return {k: y.count(k) for k in ("ham", "spam")}
+
+
 def main() -> int:
-    if not os.path.exists(DATA_FILE):
+    if not os.path.exists(ENRON_FILE):
+        print("Downloading the Enron spam dataset from Kaggle (about 5 MB)...")
+        download_enron()
+    if not os.path.exists(SPAMASSASSIN_FILE):
         print("Downloading the SpamAssassin corpus (about 7 MB)...")
-        build_dataset()
+        download_spamassassin()
 
-    texts, labels = load_rows()
-    x_train, x_test, y_train, y_test = train_test_split(
-        texts, labels, test_size=TEST_SIZE, random_state=SEED, stratify=labels
+    texts, labels, sources = load_rows()
+    idx_train, idx_test = train_test_split(
+        range(len(texts)), test_size=TEST_SIZE, random_state=SEED, stratify=labels
     )
-    save_csv("data/ml_train.csv", x_train, y_train)
-    save_csv("data/ml_test.csv", x_test, y_test)
-
-    def counts(y):
-        return {k: y.count(k) for k in ("ham", "spam")}
+    pick = lambda items, idx: [items[i] for i in idx]
+    x_train, y_train, s_train = pick(texts, idx_train), pick(labels, idx_train), pick(sources, idx_train)
+    x_test, y_test, s_test = pick(texts, idx_test), pick(labels, idx_test), pick(sources, idx_test)
+    save_csv("data/ml_train.csv", x_train, y_train, s_train)
+    save_csv("data/ml_test.csv", x_test, y_test, s_test)
 
     print("=" * 62)
-    print("DATA  (SpamAssassin public corpus)")
+    print("DATA  (Enron spam from Kaggle + SpamAssassin)")
     print("=" * 62)
-    print(f"All emails      : {len(texts)}  {counts(labels)}   ({DATA_FILE})")
+    for name in ("Enron", "SpamAssassin"):
+        ys = [l for l, s in zip(labels, sources) if s == name]
+        print(f"{name:<15} : {len(ys)}  {counts(ys)}")
+    print(f"All emails      : {len(texts)}  {counts(labels)}")
     print(f"Training set    : {len(x_train)}  {counts(y_train)}   (data/ml_train.csv)")
     print(f"Testing set     : {len(x_test)}  {counts(y_test)}   (data/ml_test.csv)")
     print(f"Split           : {int((1 - TEST_SIZE) * 100)}% train / {int(TEST_SIZE * 100)}% test, stratified, seed {SEED}")
@@ -148,7 +197,7 @@ def main() -> int:
     print("=" * 62)
     model = make_pipeline(MultinomialNB(alpha=0.1))
     model.fit(x_train, y_train)
-    pred = model.predict(x_test)
+    pred = list(model.predict(x_test))
 
     scores = {
         "accuracy": accuracy_score(y_test, pred),
@@ -171,17 +220,28 @@ def main() -> int:
     print(f"Wrongly blocked good emails (false positives): {fp}")
     print(f"Spam that got through (false negatives)      : {fn}")
 
+    print()
+    print("Accuracy per dataset (test emails only):")
+    per_source = {}
+    for name in ("Enron", "SpamAssassin"):
+        pairs = [(t, p) for t, p, s in zip(y_test, pred, s_test) if s == name]
+        acc = sum(t == p for t, p in pairs) / len(pairs)
+        per_source[name] = {"test_emails": len(pairs), "accuracy": acc}
+        print(f"  {name:<14}: {acc:.4f}  ({len(pairs)} test emails)")
+
     os.makedirs("model", exist_ok=True)
     joblib.dump(model, MODEL_FILE)
     with open(RESULTS_FILE, "w", encoding="utf-8") as f:
-        json.dump({"algorithm": "TF-IDF + Multinomial Naive Bayes", "dataset": "SpamAssassin public corpus",
+        json.dump({"algorithm": "TF-IDF + Multinomial Naive Bayes",
+                   "datasets": ["Enron spam (Kaggle: venky73/spam-mails-dataset)", "SpamAssassin public corpus"],
                    "total_emails": len(texts), "train_size": len(x_train), "test_size": len(x_test),
-                   "seed": SEED, "scores": scores,
+                   "seed": SEED, "scores": scores, "accuracy_per_dataset": per_source,
                    "confusion_matrix": {"spam_as_spam": tp, "spam_as_ham": fn, "ham_as_spam": fp, "ham_as_ham": tn}},
                   f, indent=2)
     print()
     print(f"Saved the model to {MODEL_FILE} and the scores to {RESULTS_FILE}")
     return 0
+
 
 if __name__ == "__main__":
     sys.exit(main())
